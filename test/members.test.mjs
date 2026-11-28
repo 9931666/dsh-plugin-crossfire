@@ -290,10 +290,10 @@ test('新宿主：走 startActivation，persona 并入首条 prompt，delivery=p
 
   assert.equal(childId, 'child-9')
   assert.equal(captured.spec.delivery, 'parent', '结果要通知主持人（父代理）')
-  assert.equal('persona' in captured.spec.request, false, '新宿主不再接收 persona 字段')
-  assert.equal('toolFilter' in captured.spec.request, false, '新宿主不再接收 toolFilter 字段')
+  assert.equal('persona' in captured.spec, false, '新宿主不再接收 persona 字段')
+  assert.equal('toolFilter' in captured.spec, false, '新宿主不再接收 toolFilter 字段')
 
-  const blocks = captured.spec.request.prompt
+  const blocks = captured.spec.prompt
   assert.equal(blocks.length, 2, '首条 prompt = welcome + persona 两段')
   assert.equal(blocks[1].type, 'text')
   assert.ok(blocks[1].text.includes('红队专家'), 'persona 真的进了 prompt')

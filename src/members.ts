@@ -237,13 +237,10 @@ export async function spawnExpert(
   // 选择 —— 本文件已支持（见下方 agentPreset 透传），但 preset 必须在 profile 里
   // 静态声明，不能由插件运行时注册。
   const subagents = ctx.subagents as unknown as {
-    startActivation?: (spec: {
-      provider: string
-      label: string
-      request: Record<string, unknown>
-      signal: AbortSignal
-      delivery: 'parent' | 'caller'
-    }) => Promise<{ childId: unknown }>
+    // 0.2.2-rc.5 起 `SubagentActivationSpec` 扁平化：prompt / parent /
+    // agentOptions / maxDepth 直接放在 spec 顶层，不再有 `request` 子对象。
+    // 基线已指向 0.2.2-rc.5，更早的嵌套形状由 peer 区间排除。
+    startActivation?: (spec: Record<string, unknown>) => Promise<{ childId: unknown }>
     startContinuable?: (spec: {
       provider: string
       label: string
@@ -259,7 +256,7 @@ export async function spawnExpert(
     const started = await subagents.startActivation({
       provider: config.provider,
       label,
-      request,
+      ...request,
       signal,
       delivery: 'parent',
     })
