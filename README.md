@@ -1,130 +1,132 @@
-# 针锋 Crossfire
+**English** | [中文](README.zh.md)
 
-**把一个已经定稿的成果摆上台，让红队从指定维度分头攻击，由你逐条认定或驳回。**
+# Crossfire 针锋
 
-Crossfire 是 DeepSeek Harness 的一个插件，只做一件事：**对抗式评审**。它不产出方案、不改代码、不自动修复 —— 它是验收器，不是执行器。
+**Put a settled result on the stand, let the red team attack it from the dimensions you choose, and endorse or reject every single point yourself.**
 
-## 它和别的多智能体插件有什么不同
+Crossfire is a DeepSeek Harness plugin that does exactly one thing: **adversarial review**. It does not produce plans, does not change code and does not fix anything automatically — it is a verifier, not an executor.
 
-| | 协作型团队（如 AgentTeams） | 圆桌会议 | **针锋 Crossfire** |
+## How it differs from other multi-agent plugins
+
+| | Collaborative teams (e.g. AgentTeams) | Roundtable meeting | **Crossfire** |
 | --- | --- | --- | --- |
-| 目标 | 把活干完 | 开一场多角色会议 | **判定一份成果站不站得住** |
-| 机器做什么 | 分工、执行、自动修复 | 统筹、转述、聚合 | **只挑错** |
-| 谁下结论 | 流程门禁 | 主持人汇总 | **你，逐条** |
-| 界面 | 成员树 / 任务 DAG | 拓扑图 + 面板 | **一张卡，四个状态** |
+| Goal | Get the work done | Hold a multi-role meeting | **Judge whether a result holds up** |
+| What the machine does | Divide work, execute, auto-fix | Orchestrate, relay, aggregate | **Only finds flaws** |
+| Who draws the conclusion | Process gates | The captain's summary | **You, item by item** |
+| Interface | Member tree / task DAG | Topology graph + panels | **One card, four states** |
 
-四条边界（越界即破坏了它存在的意义）：
+Four boundaries (crossing one breaks the very point of its existence):
 
-1. **表态永远由人做。** 缺陷的认定 / 驳回只能在卡片上由你操作；插件**没有**、也**不该有**"代表认定缺陷"的工具。
-2. **不产出方案、不改代码、不自动修复。**
-3. **红队专家只读。** 它们的工具是白名单：`read` / `read_image` / `glob` / `grep` + 一个 `crossfire_report`。能取证，不能动手。
-4. **你的历史表态只用于去重与复审递进**，绝不会作为"用户画像"喂给红队 —— 否则模型会预判你的偏好而干脆不提某类问题，与"反方攻击"的初衷正好相反。
+1. **The verdict is always made by a human.** Endorsing / rejecting a defect can only be done by you, on the card; the plugin **has no** — and **should have no** — tool that "endorses a defect on your behalf".
+2. **No plans, no code changes, no automatic fixes.**
+3. **Red-team experts are read-only.** Their tools are an allowlist: `read` / `read_image` / `glob` / `grep` plus a single `crossfire_report`. They can gather evidence; they cannot touch anything.
+4. **Your past verdicts are used only for de-duplication and for advancing the re-review**, and are never fed to the red team as a "user profile" — otherwise the model would predict your preferences and simply stop raising a whole class of problems, the exact opposite of what an opposing attack is for.
 
-## 安装
+## Installation
 
 ```sh
 dsh plugin --profile web add @y9931666/dsh-plugin-crossfire
 ```
 
-> 包名是 `@y9931666/...`（作者的 npm 账户名）；`@huanlin` 是**另一个用户**的 scope，
-> 历史文档里那个包名已被占用、不可用。
+> The package name is `@y9931666/...` (the author's npm account name); `@huanlin` is **another
+> user's** scope, and that package name in the older docs is already taken and unusable.
 
-安装后**重启 Harness 进程**并刷新浏览器（host 侧改动不热重载）。
+After installing, **restart the Harness process** and refresh the browser (host-side changes are not hot-reloaded).
 
-环境要求：DeepSeek Harness `0.2.2-rc.1+`、Node `>= 22`（开发时为 `24.x`）。
+Requirements: DeepSeek Harness `0.2.2-rc.5+`, Node `>= 22` (`24.x` at development time).
 
-## 用法
+## Usage
 
-在对话里说一句「用针锋评审一下这个方案」，或者在卡片上点按钮 —— 两条路驱动的是**同一套状态机**。
+Say "review this plan with Crossfire" in the conversation, or click the button on the card — both paths drive **the same state machine**.
 
 ```
-crossfire_plan_review ──▶ crossfire_open ──送红队上场──▶ attacking ──收集观点──▶ judging ──定稿──▶ settled
-   （设置确认卡，不落盘）        （draft）                                        ▲                │
-                                                                                └──── 开复审 ─────┘
-                                                                                   （只核对旧账）
+crossfire_plan_review ──▶ crossfire_open ──red team in──▶ attacking ──collect──▶ judging ──settle──▶ settled
+   (settings card, not persisted)   (draft)                                            ▲                   │
+                                                                                       └─────re-review─────┘
+                                                                                 (only re-checks the old ledger)
 ```
 
-### 工具面（`crossfire_*`）
+### Tool surface (`crossfire_*`)
 
-| 工具 | 作用 |
+| Tool | What it does |
 | --- | --- |
-| `crossfire_plan_review` | **开评第一步**：弹设置确认卡（表 1 评审设置 + 表 2 红队阵容），阻塞等用户「确定开始 / 仍需修改」；**不落盘、不拉专家**。确认后把返回的完整配置（含 `experts`）原样传给 `crossfire_open` |
-| `crossfire_open` | 把待验证对象摆上台（标题 + 正文 + 维度 + 强度 + 确认过的 `experts`）。状态 `draft` |
-| `crossfire_stance` | 写入用户的立场与理由；没有就**从对话提炼**（`distilled=true`），但绝不虚构 |
-| `crossfire_attack` | 按维度拉起只读红队专家（优先用确认卡落盘的 `expertRoster`）。状态 `attacking` |
-| `crossfire_collect` | 把专家发言拆成逐条可裁决的缺陷。状态 `judging` |
-| `crossfire_finish` | 定稿，固化 known-flaws 清单并写入历史。状态 `settled` |
-| `crossfire_recheck` | 复审：只核对上一轮已认定的缺陷是否修复 |
-| `crossfire_export` | 导出 Markdown 交付物 |
-| `crossfire_report` | **专家侧**：红队提交发言的唯一通道 |
+| `crossfire_plan_review` | **First step of a review**: shows the settings confirmation card (table 1 review settings + table 2 red-team roster) and blocks until the user answers "Start" / "Needs changes"; **nothing is persisted and no expert is spawned**. Once confirmed, pass the returned full config (including `experts`) verbatim to `crossfire_open` |
+| `crossfire_open` | Puts the subject on the stand (title + content + dimensions + intensity + the confirmed `experts`). Status `draft` |
+| `crossfire_stance` | Records the user's stance and reasons; if there are none, **distil them from the conversation** (`distilled=true`), but never invent them |
+| `crossfire_attack` | Spawns read-only red-team experts per dimension (preferring the `expertRoster` persisted by the confirmation card). Status `attacking` |
+| `crossfire_collect` | Splits expert utterances into individually adjudicable defects. Status `judging` |
+| `crossfire_finish` | Settles the review, freezes the known-flaws checklist and writes it into history. Status `settled` |
+| `crossfire_recheck` | Re-review: only checks whether the defects endorsed in the previous pass have been fixed |
+| `crossfire_export` | Exports a Markdown deliverable |
+| `crossfire_report` | **Expert side**: the only channel for a red-team expert to submit its findings |
 
-### 卡片
+### The card
 
-在对话轨迹里占一张卡（`tool.call.toolview`，key = `crossfire_open`），每张缺陷一张子卡，可内联**认定 / 驳回（必填理由）/ 待定**，三态可互切。卡片每秒轮询快照，因此状态机一变它立刻跟着变。
+It takes one card in the conversation trajectory (`tool.call.toolview`, key = `crossfire_open`), with one sub-card per defect where you can inline **endorse / reject (reason required) / leave undecided**, switching freely between the three states. The card polls a snapshot every second, so it follows the state machine the moment it changes.
 
-**启动前确认卡（v0.2.0）**：`crossfire_plan_review` 在轨迹里先占一张设置卡 —— 两张 Markdown 表（评审设置 / 红队阵容），按钮「确定开始」/「仍需修改」。改完再弹时顶部列「本次变更」；主持人没写就如实标「（本次未标注具体变更）」。确认卡**只确认怎么开评**，认定 / 驳回仍在评审卡上由人完成。
+**Pre-launch confirmation card (v0.2.0)**: `crossfire_plan_review` first takes a settings card in the trajectory — two Markdown tables (review settings / red-team roster) with the buttons "Start" / "Needs changes". When it is shown again after an edit, the top lists "this round's changes"; if the captain did not write any, it honestly says "(no specific changes noted this round)". The confirmation card **only confirms how the review opens**; endorsing / rejecting still happens on the review card, done by a human.
 
-顶部影响条显示 `认定 / 驳回 / 待定` 与"打穿立场"的条数。
+The top impact bar shows the counts of `endorsed / rejected / undecided` and of "strikes the stance".
 
-**视觉（v0.1.3）**：每条缺陷左侧有一条 3px 状态色条（认定=绿 / 驳回=红 / 待定=灰），十几条缺陷的分布一眼可见；折叠标题不再把长定位串塞进标题，改为「观点 N · 核心句」（完整路径留在展开后的正文）；状态区文案从「待定 9 / 表态 9」改为「待定 9 / 共 9 条」。设置页改为卡片分组、控件统一 32px 高，并用内联 SVG 图标做区块目录。
+**Visuals (v0.1.3)**: each defect has a 3px status colour bar on its left (endorsed = green / rejected = red / undecided = grey), so the spread across a dozen defects is visible at a glance; a collapsed heading no longer stuffs a long locator string into the title but shows "point N · the core sentence" instead (the full path stays in the expanded body); the status area wording changed from "undecided 9 / votes 9" to "undecided 9 / 9 in total". The settings page now uses card grouping, a uniform 32px control height and inline SVG icons as a section index.
 
-## 数据落在哪
+## Where the data lives
 
 ```
-<工作区>/.crossfire/crossfire/<reviewId>/
-  review.json        评审记录（议题、立场、缺陷三态、历史轮次）
-  transcript.jsonl   红队发言（append-only）
-  user-actions.jsonl 用户行为
-  export.md          导出物
+<workspace>/.crossfire/crossfire/<reviewId>/
+  review.json        review record (subject, stance, defect tri-state, pass history)
+  transcript.jsonl   red-team utterances (append-only)
+  user-actions.jsonl user actions
+  export.md          export output
 ```
 
-命名空间与圆桌会议的 `.roundtable` **完全隔离**：两个插件零代码耦合，互不读写对方的状态。
+The namespace is **fully isolated** from the roundtable meeting's `.roundtable`: the two plugins share zero code and never read or write each other's state.
 
-刻意**没有**的东西：拓扑图、有向边、聚合网关、知识库中继、skill 中继、代理思考。
+Deliberately **absent**: topology graph, directed edges, aggregation gateway, knowledge-base relay, skill relay, proxy thinking.
 
-## 两个"修好了的真实缺陷"
+## Two "real defects" that were fixed
 
-1. **维度标签**：圆桌的历史数据里 `dimension` 实值是 `维度②` / `其他` / 空串（圆圈数字被当成了维度名）。Crossfire 的规则是**落库维度必须 ∈ 本次采用维度**，越界者归一化并留下 `dimensionFallback` 标记。
-2. **过程叙述污染裁决面**：`[当前状态] 已收到主持人任务…` 这类发言曾被当成缺陷收进列表。Crossfire 在收集阶段拦掉 `auto-capture` 与行首进度标记，但**不误杀**真缺陷（"密钥硬编码在源码里"这类短句有专门的测试守护）。
+1. **Dimension labels**: in the roundtable's historical data the actual `dimension` values were `维度②` / `其他` / an empty string (the circled digit ended up treated as a dimension name). Crossfire's rule is that **a persisted dimension must be ∈ the dimensions adopted for this review**; anything out of range is normalized and leaves a `dimensionFallback` marker.
+2. **Progress chatter polluting the adjudication surface**: utterances such as `[当前状态] 已收到主持人任务…` used to be collected into the list as defects. Crossfire blocks `auto-capture` and line-initial progress markers during collection, but does not **kill real defects by mistake** (short sentences like "the key is hard-coded in the source" are guarded by dedicated tests).
 
-## 开发
+## Development
 
-### 从源码跑起来（克隆后必读）
+### Running from source (must-read after cloning)
 
-`.gitignore` 排除了 `node_modules/` 与 `lib/`，所以**克隆下来是一个没有构建产物的源码树** ——
-`package.json` 的 `main` 指向 `./lib/index.js`，不构建就装不上：
+`.gitignore` excludes `node_modules/` and `lib/`, so **a clone is a source tree with no build artifacts** —
+`package.json`'s `main` points at `./lib/index.js`, so you cannot install it without building:
 
 ```sh
-pnpm install                 # 或 npm install
-pnpm run build               # typecheck×2 → tsdown 双产物 → 声明生成
+pnpm install                 # or npm install
+pnpm run build               # typecheck×2 → tsdown dual artifacts → declaration emit
 ```
 
-> 本仓库的 `node_modules/` 在作者机器上是指向另一个本地包的 junction（提权创建），因此
-> 它**绝不入库**；克隆后请自行安装依赖。
+> On the author's machine this repository's `node_modules/` is a junction pointing at another local
+> package (created with elevation), so it is **never committed**; install your own dependencies after cloning.
 
-### 四条门禁
+### Four gates
 
 ```sh
-node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit        # host 类型
-node ./node_modules/typescript/bin/tsc -p tsconfig.client.json --noEmit # client 类型
-node --test --test-isolation=none "test/*.test.mjs"                     # 单测（零新依赖）
-node ./node_modules/.bin/tsdown.cmd -c tsdown.config.ts                 # 构建双产物
+node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit            # host types
+node ./node_modules/typescript/bin/tsc -p tsconfig.client.json --noEmit     # client types
+node --test --test-isolation=none "test/*.test.mjs"                         # unit tests (zero new deps)
+node ./node_modules/.bin/tsdown.cmd -c tsdown.config.ts                     # build both artifacts
 ```
 
-`--test-isolation=none` 不是可选项：受限环境下 `node --test` 默认为每个测试文件 spawn 子进程并捕获其输出，会直接 `EPERM`。
+`--test-isolation=none` is not optional: in a confined environment `node --test` spawns a child process per test file by default and captures its output, which fails outright with `EPERM`.
 
-### 装好之后的运行时验收
+### Runtime acceptance after installing
 
-需要连真实运行中的 Harness（**只能在浏览器里跑**）：
+This needs a real, running Harness (**it can only run in the browser**):
 
-1. 打开 DSH Web GUI，按 F12 打开控制台
-2. 把 `test/browser-acceptance.js` 整段粘贴进去回车
-3. 看 `PASS / FAIL / SKIPPED`
+1. Open the DSH Web GUI and press F12 to open the console
+2. Paste the whole of `test/browser-acceptance.js` in and press Enter
+3. Look at `PASS / FAIL / SKIPPED`
 
-为什么必须在浏览器：插件自建的两条 Web 路由走宿主的
-`connection.requestRejection` 栅栏（Host/Origin + 浏览器认证）。裸 Node 进程没有那个
-认证上下文，会被 `401 connection trust check failed` 拦下 —— 这是**栅栏在正常工作**，
-不是缺陷。
+Why it has to be the browser: the two web routes the plugin builds itself go through the host's
+`connection.requestRejection` fence (Host/Origin + browser authentication). A bare Node process has no
+such authentication context and is turned away with `401 connection trust check failed` — this is **the fence working normally**,
+not a defect.
 
 ## License
 
