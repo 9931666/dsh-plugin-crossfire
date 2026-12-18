@@ -255,10 +255,15 @@ export type ExpertLiveness = 'running' | 'idle' | 'ready' | 'missing'
 /** 宿主已知的持久子会话 id；目录不可用时返回 undefined。 */
 async function knownChildIds(ctx: Context, parentSessionId: string): Promise<Set<string> | undefined> {
   try {
-    const children = await ctx.subagents.listChildren(parentSessionId as SessionId)
+    // 0.3.0：runtime 上的 `listChildren()` 改为 `listDescendants(rootId)`，
+    // 返回整棵子树的目录条目（child / diagnostic 两类都带 id）。
+    const children = await (ctx.subagents as unknown as {
+      listDescendants?: (rootId: SessionId) => Promise<readonly { id: unknown }[]>
+    }).listDescendants?.(parentSessionId as SessionId)
+    if (children === undefined) return undefined
     return new Set(children.map((child) => String(child.id)))
   } catch (error: unknown) {
-    ctx.logger.warn(`crossfire: listing child subagents failed: ${String(error)}`)
+    ctx.logger.warn(`crossfire: listing descendant subagents failed: ${String(error)}`)
     return undefined
   }
 }

@@ -15,10 +15,12 @@
  * @module dsh-plugin-crossfire/client/icons
  */
 
+import type * as React from 'react'
+
 /** 设置页用到的图标名。新增图标必须同时加进 {@link SHAPES}。 */
 export type IconName = 'layers' | 'gauge' | 'role' | 'squad' | 'panel' | 'skill' | 'message'
 
-const SHAPES: Record<IconName, JSX.Element> = {
+const SHAPES: Record<IconName, React.JSX.Element> = {
   // 三维度池：三层叠放的菱形。
   layers: (
     <>
@@ -68,7 +70,7 @@ const SHAPES: Record<IconName, JSX.Element> = {
 }
 
 /** 渲染一个 16×16 线性图标，颜色跟随 `currentColor`。 */
-export function InlineIcon({ name, size = 14 }: { name: IconName; size?: number }): JSX.Element {
+export function InlineIcon({ name, size = 14 }: { name: IconName; size?: number }): React.JSX.Element {
   return (
     <svg
       width={size}

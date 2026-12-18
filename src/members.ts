@@ -170,11 +170,14 @@ export async function spawnExpert(
   const provider = ctx.subagents.getProvider(config.provider)
   if (provider === undefined) {
     throw new Error(
-      `crossfire: no subagent provider "${config.provider}" is registered (available: ${ctx.subagents.list().join(', ') || 'none'}) — `
+      `crossfire: no subagent provider "${config.provider}" is registered — `
       + 'check that the subagent provider row (e.g. subagent-spawn) is mounted in the composition',
     )
   }
-  if (provider.prepareContinuable === undefined) {
+  // 0.3.0 起本地提供方用 `continuable: true` 声明可续聊（替代 0.2.x 的 prepareContinuable()）。
+  // 两个形状都认，不把探测变成对旧宿主的拒绝。
+  const providerFace = provider as { continuable?: unknown; prepareContinuable?: unknown }
+  if (providerFace.continuable !== true && providerFace.prepareContinuable === undefined) {
     throw new Error(`crossfire: provider "${config.provider}" does not support continuable experts`)
   }
 
@@ -324,16 +327,25 @@ export function interruptExpert(ctx: Context, parent: Agent, childId: string): v
  * @returns true = 宿主接受了请求。
  */
 export function interruptExpertByParent(ctx: Context, childId: string, parentSessionId: string): boolean {
-  if (childId === '' || parentSessionId === '') return false
+  if (childId === '') return false
+  // 0.3.0 起 `interruptByParent` 已被 `interruptByUser(childId)` 取代；
+  // 旧方法仍作为兜底保留。
   const subagents = ctx.subagents as unknown as {
+    interruptByUser?: (childId: SessionId) => { accepted: boolean }
     interruptByParent?: (childId: SessionId, parentId: SessionId, mode: 'continuable') => unknown
   }
-  if (typeof subagents.interruptByParent !== 'function') return false
   try {
-    subagents.interruptByParent(childId as SessionId, parentSessionId as SessionId, 'continuable')
-    return true
+    if (typeof subagents.interruptByUser === 'function') {
+      subagents.interruptByUser(childId as SessionId)
+      return true
+    }
+    if (typeof subagents.interruptByParent === 'function') {
+      subagents.interruptByParent(childId as SessionId, parentSessionId as SessionId, 'continuable')
+      return true
+    }
+    return false
   } catch (error: unknown) {
-    ctx.logger.warn(`crossfire: interruptByParent of expert ${childId} failed: ${String(error)}`)
+    ctx.logger.warn(`crossfire: interrupt of expert ${childId} failed: ${String(error)}`)
     return false
   }
 }

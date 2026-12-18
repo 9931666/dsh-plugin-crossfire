@@ -33,7 +33,7 @@ dsh plugin --profile web add @y9931666/dsh-plugin-crossfire
 
 After installing, **restart the Harness process** and refresh the browser (host-side changes are not hot-reloaded).
 
-Requirements: DeepSeek Harness `0.2.2-rc.5+`, Node `>= 22` (`24.x` at development time).
+Requirements: DeepSeek Harness `0.3.0-rc.4+`, Node `^24.22.3 || >=26.13.1`.
 
 ## Usage
 

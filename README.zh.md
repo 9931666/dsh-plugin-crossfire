@@ -33,7 +33,7 @@ dsh plugin --profile web add @y9931666/dsh-plugin-crossfire
 
 安装后**重启 Harness 进程**并刷新浏览器（host 侧改动不热重载）。
 
-环境要求：DeepSeek Harness `0.2.2-rc.5+`、Node `>= 22`（开发时为 `24.x`）。
+环境要求：DeepSeek Harness `0.3.0-rc.4+`、Node `^24.22.3 || >=26.13.1`。
 
 ## 用法
 
