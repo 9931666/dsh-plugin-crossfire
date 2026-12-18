@@ -14,6 +14,7 @@ import {
   forgetExpertChild,
   locateExpertChild,
   locateExpertChildWithGrace,
+  reconcileExpertLiveness,
   registerExpertChild,
 } from '../src/expert-events.ts'
 
@@ -72,4 +73,58 @@ test('宽限查询不会把别人的归属张冠李戴', async () => {
   registerExpertChild('c6', { stateRoot: '/s', reviewId: 'x-6' })
   assert.equal((await locateExpertChildWithGrace('c5', 10))?.reviewId, 'x-5')
   assert.equal((await locateExpertChildWithGrace('c6', 10))?.reviewId, 'x-6')
+})
+
+// ---------------------------------------------------------------------------
+// 0.3.0-rc.4 适配回归：listChildren → listDescendants（整棵子树，只认 depth=1）
+// ---------------------------------------------------------------------------
+
+/** 最小 ctx：agents.get 一律 undefined（专家都"离线"），只靠目录判定。 */
+function livenessCtx(entries) {
+  return {
+    logger: { warn() {} },
+    agents: { get: () => undefined },
+    subagents: entries === undefined ? {} : { listDescendants: async () => entries },
+  }
+}
+
+const EXPERTS = [
+  { childId: 'child-a' },
+  { childId: 'grand-b' },
+  { childId: 'ghost-c' },
+]
+
+test('0.3.0：listDescendants 只认 depth=1 的直接子级；孙级不算「专家还在」', async () => {
+  const ctx = livenessCtx([
+    { id: 'child-a', kind: 'child', depth: 1 },
+    { id: 'grand-b', kind: 'child', depth: 2 },
+  ])
+  const result = await reconcileExpertLiveness(ctx, 'parent', EXPERTS)
+  assert.equal(result.get('child-a'), 'ready')
+  assert.equal(result.get('grand-b'), 'missing', 'depth=2 的孙级不能被当成专家的直接子级')
+  assert.equal(result.get('ghost-c'), 'missing')
+})
+
+test('0.3.0：direct-child 的 diagnostic 仍算宿主认识', async () => {
+  const ctx = livenessCtx([{ id: 'child-a', kind: 'diagnostic', depth: 1, reason: 'corrupt' }])
+  const result = await reconcileExpertLiveness(ctx, 'parent', EXPERTS)
+  assert.equal(result.get('child-a'), 'ready')
+})
+
+test('旧宿主兜底：只有 listChildren 时按直接子级处理', async () => {
+  const ctx = {
+    logger: { warn() {} },
+    agents: { get: () => undefined },
+    subagents: { listChildren: async () => [{ id: 'child-a' }] },
+  }
+  const result = await reconcileExpertLiveness(ctx, 'parent', EXPERTS)
+  assert.equal(result.get('child-a'), 'ready')
+  assert.equal(result.get('grand-b'), 'missing')
+})
+
+test('目录不可用时退回旧语义：不把任何专家判成 missing', async () => {
+  const ctx = livenessCtx(undefined)
+  const result = await reconcileExpertLiveness(ctx, 'parent', EXPERTS)
+  assert.equal(result.get('child-a'), 'ready')
+  assert.equal(result.get('ghost-c'), 'ready')
 })

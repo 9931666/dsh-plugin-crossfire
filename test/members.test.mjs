@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveExpertRoute, spawnExpert } from '../src/members.ts'
+import { resolveExpertRoute, spawnExpert, interruptExpertByParent } from '../src/members.ts'
 import { newRecord, readRecord, writeRecord } from '../src/review.ts'
 
 /** 假 ctx：`spawnExpert` 只碰 logger 与 subagents。
@@ -307,4 +307,89 @@ test('两个入口都不存在时给出可诊断的错误', async () => {
     () => spawnExpert(ctx, CONFIG, record(), expert(), {}, new AbortController().signal, { maxOpinions: 3 }),
     /neither startActivation .* nor startContinuable/,
   )
+})
+
+/* ------------------------------------------------------------------ *
+ * 0.3.0-rc.4 适配回归
+ * ------------------------------------------------------------------ */
+
+test('0.3.0 宿主：provider 只声明 continuable:true（无 prepareContinuable）也能拉起专家', async () => {
+  const captured = {}
+  const provider = { continuable: true } // 0.3.0 的真实形状：没有 prepareContinuable()
+  const ctx = {
+    logger: { warn() {} },
+    subagents: {
+      getProvider: () => provider,
+      startActivation: async (spec) => {
+        captured.spec = spec
+        return { childId: 'child-030' }
+      },
+    },
+  }
+  const target = expert()
+  const childId = await spawnExpert(
+    ctx,
+    CONFIG,
+    record(),
+    target,
+    {},
+    new AbortController().signal,
+    { maxOpinions: 3 },
+  )
+  assert.equal(childId, 'child-030')
+  assert.equal(captured.spec.delivery, 'parent')
+  assert.equal(captured.spec.prompt.length, 2)
+  assert.equal(typeof target.persona, 'string', 'persona 仍要落盘')
+})
+
+test('0.3.0：provider 既无 continuable:true 也无 prepareContinuable 时明确拒绝', async () => {
+  const provider = {}
+  const ctx = { logger: { warn() {} }, subagents: { getProvider: () => provider, startActivation: async () => ({ childId: 'x' }) } }
+  await assert.rejects(
+    () => spawnExpert(ctx, CONFIG, record(), expert(), {}, new AbortController().signal),
+    /does not support continuable experts/,
+  )
+})
+
+test('错误信息不再引用已移除的 ctx.subagents.list()', async () => {
+  const ctx = { logger: { warn() {} }, subagents: { getProvider: () => undefined } }
+  await assert.rejects(
+    () => spawnExpert(ctx, CONFIG, record(), expert(), {}, new AbortController().signal),
+    /no subagent provider "spawn" is registered/,
+  )
+})
+
+test('0.3.0：interruptExpertByParent 优先走 interruptByUser', () => {
+  const called = []
+  const ctx = {
+    logger: { warn() {} },
+    subagents: {
+      interruptByUser: (id) => { called.push(['user', id]); return { accepted: true } },
+      interruptByParent: () => { called.push(['parent']); return undefined },
+    },
+  }
+  assert.equal(interruptExpertByParent(ctx, 'child-9', 'cap'), true)
+  assert.deepEqual(called, [['user', 'child-9']])
+})
+
+test('0.3.0：interruptByUser 返回 accepted:false 时如实报 false；空 id 不触达宿主', () => {
+  const calls = []
+  const ctx = {
+    logger: { warn() {} },
+    subagents: { interruptByUser: (id) => { calls.push(id); return { accepted: false } } },
+  }
+  assert.equal(interruptExpertByParent(ctx, 'child-9', 'cap'), false)
+  assert.equal(interruptExpertByParent(ctx, '', 'cap'), false)
+  assert.equal(calls.length, 1)
+})
+
+test('旧宿主兜底：只有 interruptByParent 时仍可用；两者都无则 false', () => {
+  const called = []
+  const ctx = {
+    logger: { warn() {} },
+    subagents: { interruptByParent: (id, pid, mode) => { called.push([id, pid, mode]); return undefined } },
+  }
+  assert.equal(interruptExpertByParent(ctx, 'child-9', 'cap-1'), true)
+  assert.deepEqual(called, [['child-9', 'cap-1', 'continuable']])
+  assert.equal(interruptExpertByParent({ logger: { warn() {} }, subagents: {} }, 'child-9', 'cap'), false)
 })

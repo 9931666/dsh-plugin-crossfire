@@ -252,16 +252,30 @@ export function attachExpertEvents(ctx: Context): void {
 /** 专家活性（批 3 的卡片用它显示"还在跑 / 已就绪 / 已经没了"）。 */
 export type ExpertLiveness = 'running' | 'idle' | 'ready' | 'missing'
 
-/** 宿主已知的持久子会话 id；目录不可用时返回 undefined。 */
+/** 宿主已知的持久**直接子会话** id；目录不可用时返回 undefined。 */
 async function knownChildIds(ctx: Context, parentSessionId: string): Promise<Set<string> | undefined> {
   try {
-    // 0.3.0：runtime 上的 `listChildren()` 改为 `listDescendants(rootId)`，
-    // 返回整棵子树的目录条目（child / diagnostic 两类都带 id）。
-    const children = await (ctx.subagents as unknown as {
-      listDescendants?: (rootId: SessionId) => Promise<readonly { id: unknown }[]>
-    }).listDescendants?.(parentSessionId as SessionId)
+    // 0.3.0：runtime 上的 `listChildren()` 改为 `listDescendants(rootId)`，返回整棵
+    // 子树（每条带 `depth` 与 `kind`：直接子级 depth=1）。评审专家只直接挂在
+    // parent 下，所以只认 depth===1 —— 否则将来允许专家再委派时，孙级 id 会被
+    // 误当成"这个专家还在"。`kind === 'diagnostic'` 的直接子级仍保留：读不出
+    // 目录不等于子会话不存在，不能报成 missing。
+    const runtime = ctx.subagents as unknown as {
+      listDescendants?: (rootId: SessionId) => Promise<readonly { id: unknown; depth?: unknown }[]>
+      listChildren?: (rootId: SessionId) => Promise<readonly { id: unknown }[]>
+    }
+    let children: readonly { id: unknown; depth?: unknown }[] | undefined
+    if (typeof runtime.listDescendants === 'function') {
+      children = await runtime.listDescendants(parentSessionId as SessionId)
+    } else if (typeof runtime.listChildren === 'function') {
+      children = await runtime.listChildren(parentSessionId as SessionId)
+    }
     if (children === undefined) return undefined
-    return new Set(children.map((child) => String(child.id)))
+    return new Set(
+      children
+        .filter((child) => child.depth === undefined || child.depth === 1)
+        .map((child) => String(child.id)),
+    )
   } catch (error: unknown) {
     ctx.logger.warn(`crossfire: listing descendant subagents failed: ${String(error)}`)
     return undefined

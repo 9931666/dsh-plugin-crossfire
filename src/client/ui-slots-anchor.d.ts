@@ -15,9 +15,16 @@
  * `TS2664: module '@deepseek-ai/dsh-client-ui-slots' cannot be found` 报错。
  *
  * 所以：永远不要给本文件加顶层 import/export，也永远不要删它 ——
- * `@deepseek-ai/dsh-client-ui-slots` 确实没有发布（node_modules、npx 缓存与
- * lockfile 里都没有；它只作为 dsh-client-ui-renderer 的 devDependency 类型锚，
- * 以及 web 壳 bundle 里的种子条目存在）。
+ * 截至 DSH 0.3.0-rc.4，`@deepseek-ai/dsh-client-ui-slots` 已随宿主发布（运行时
+ * node_modules 中存在，`./client` 导出 `lib/types/client/index.d.ts`），但它仍不是
+ * 本仓库的 devDependency，所以这个 ambient shim 仍是本仓库 `tsc` 看见该模块的方式；
+ * 不要因为上游已发布就删掉本文件。
+ *
+ * 0.3.0 真实 `SlotRegistry` 面（`dsh-client-ui-renderer/lib/types/client/registry.d.ts`）
+ * 成员：`register` / `registerFactory` / `inject` / `install` / `installLocale` /
+ * `provideRoot` / `installScope` / `bindStoreScope` / `renderSlot` / `entries` /
+ * `entriesOfSlot` / `snapshot` / `onEntryError` / `spec` / `subscribe` / `getVersion`。
+ * 下面的镜像只保留插件可调的成员（`install*`/`provide*`/`bind*`/`renderSlot` 属壳层）。
  *
  * ## 与圆桌会议那份的关系
  *

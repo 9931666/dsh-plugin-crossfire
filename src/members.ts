@@ -320,9 +320,18 @@ export function interruptExpert(ctx: Context, parent: Agent, childId: string): v
  * 打断一位专家，**不需要**一个活着的 parent Agent。
  *
  * `ctx.subagents.interrupt` 需要祖先 Agent 作为授权凭据，因此在只持有 session id
- * 的路径上（浏览器 RPC、或 parent 已离线的场景）用不了。宿主的 remote face 正是
- * 为这种情况提供的："what keeps a live child interruptible while its parent Agent
- * is offline"。
+ * 的路径上（浏览器 RPC、或 parent 已离线的场景）用不了。
+ *
+ * ## 0.3.0 语义变化（记录）
+ *
+ * 0.2.x：`interruptByParent(childId, parentId, 'continuable')` —— 按**父会话**授权。
+ * 0.3.0：`interruptByParent` 已移除，改为 `interruptByUser(childId)` —— 按**用户**
+ * 授权（`interrupt(childId, { kind: 'user' })`）。核对 0.3.0-rc.4 宿主实现：
+ * `interruptByUser` 只校验请求形状，若该子会话没有 live activation 则静默返回
+ * （不抛错），并恒返回 `{ accepted: true }`。所以 `true` 只表示"宿主接受了请求"，
+ * 不表示"确认打断了一个正在跑的专家"；作为删会议前的 best-effort 清理完全够用。
+ *
+ * 注意：该函数目前在本仓库**没有调用方**（不会进构建产物）；保留给将来启用。
  *
  * @returns true = 宿主接受了请求。
  */
@@ -331,13 +340,13 @@ export function interruptExpertByParent(ctx: Context, childId: string, parentSes
   // 0.3.0 起 `interruptByParent` 已被 `interruptByUser(childId)` 取代；
   // 旧方法仍作为兜底保留。
   const subagents = ctx.subagents as unknown as {
-    interruptByUser?: (childId: SessionId) => { accepted: boolean }
+    interruptByUser?: (childId: SessionId) => { accepted?: boolean }
     interruptByParent?: (childId: SessionId, parentId: SessionId, mode: 'continuable') => unknown
   }
   try {
     if (typeof subagents.interruptByUser === 'function') {
-      subagents.interruptByUser(childId as SessionId)
-      return true
+      const receipt = subagents.interruptByUser(childId as SessionId)
+      return receipt?.accepted !== false
     }
     if (typeof subagents.interruptByParent === 'function') {
       subagents.interruptByParent(childId as SessionId, parentSessionId as SessionId, 'continuable')
